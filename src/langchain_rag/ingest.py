@@ -98,12 +98,17 @@ def load_documents(docs_dir: Path) -> list[Document]:
         resolved = resolve_safe_path(entry, base_resolved)
         if not resolved.is_file():
             continue
+        resolved_rel = resolved.relative_to(base_resolved)
+        if any(part.startswith(".") for part in resolved_rel.parts):
+            continue
+        if resolved.suffix.lower() not in ALLOWED_EXTENSIONS:
+            continue
 
         text = resolved.read_text(encoding="utf-8").strip()
         if not text:
             continue
 
-        rel_posix = resolved.relative_to(base_resolved).as_posix()
+        rel_posix = resolved_rel.as_posix()
         docs.append(
             Document(
                 page_content=text,
@@ -135,12 +140,23 @@ def split_documents_structured(
         separators=["\n\n", "\n", ". ", " ", ""],
     )
 
+    # Compute collision-free chunk prefixes: use relative stem unless two files share
+    # the same relative stem with different extensions (e.g. guide.md and guide.txt).
+    rel_stem_counts: dict[str, int] = {}
+    for doc in docs:
+        src = str(doc.metadata.get("source", "unknown"))
+        rel_stem = Path(src).with_suffix("").as_posix()
+        rel_stem_counts[rel_stem] = rel_stem_counts.get(rel_stem, 0) + 1
+
     output: list[Document] = []
     for doc in docs:
         source = str(doc.metadata.get("source", "unknown"))
         stem = str(doc.metadata.get("stem") or Path(source).stem)
         category = str(doc.metadata.get("category", "general"))
         ext = str(doc.metadata.get("ext") or Path(source).suffix.lower())
+        rel_stem = Path(source).with_suffix("").as_posix()
+        raw_prefix = source if rel_stem_counts.get(rel_stem, 0) > 1 else rel_stem
+        chunk_prefix = "_".join(raw_prefix.split())
 
         if ext == ".md":
             section_docs = md_splitter.split_text(doc.page_content)
@@ -158,7 +174,7 @@ def split_documents_structured(
                 if chunk.metadata.get(k)
             ]
             section_path = " > ".join(headers) if headers else stem
-            chunk_id = f"{stem}#{idx}"
+            chunk_id = f"{chunk_prefix}#{idx}"
             meta: dict[str, Any] = {
                 "chunk_id": chunk_id,
                 "chunk_index": idx,
@@ -266,6 +282,10 @@ def ingest_corpus(
     if not chunks:
         raise ValueError(f"Chunking produced 0 chunks from {settings.docs_dir}")
 
+    chunk_ids = [str(c.metadata["chunk_id"]) for c in chunks]
+    if len(chunk_ids) != len(set(chunk_ids)):
+        raise ValueError("Duplicate chunk_id detected; aborting ingest before modifying index.")
+
     emb = embeddings if embeddings is not None else build_embeddings(settings)
     settings.index_dir.mkdir(parents=True, exist_ok=True)
 
@@ -282,7 +302,7 @@ def ingest_corpus(
     )
     vectorstore.add_documents(
         documents=chunks,
-        ids=[str(c.metadata["chunk_id"]) for c in chunks],
+        ids=chunk_ids,
     )
 
     bm25_path = settings.index_dir / BM25_CORPUS_FILENAME

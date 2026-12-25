@@ -55,6 +55,34 @@ def test_load_settings_rejects_non_numeric_min_vector_score(monkeypatch, tmp_pat
         load_settings(env_file=tmp_path / ".env")
 
 
+@pytest.mark.parametrize("bad_val", ["nan", "NaN", "inf", "-inf"])
+def test_load_settings_rejects_nan_and_inf_min_vector_score(monkeypatch, tmp_path, bad_val):
+    monkeypatch.setenv("RAG_PROVIDER", "fake")
+    monkeypatch.setenv("RAG_MIN_VECTOR_SCORE", bad_val)
+    with pytest.raises(ConfigError, match="RAG_MIN_VECTOR_SCORE"):
+        load_settings(env_file=tmp_path / ".env")
+
+
+def test_load_settings_does_not_mutate_os_environ_and_example_openai_fails_fast(
+    monkeypatch, tmp_path
+):
+    import os
+    from pathlib import Path
+
+    monkeypatch.delenv("RAG_CHUNK_SIZE", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text("RAG_PROVIDER=fake\nRAG_CHUNK_SIZE=333\n", encoding="utf-8")
+    loaded = load_settings(env_file=env_file)
+    assert loaded.chunk_size == 333
+    assert "RAG_CHUNK_SIZE" not in os.environ
+
+    # Following README (cp .env.example .env) + switching RAG_PROVIDER=openai must fail fast
+    monkeypatch.setenv("RAG_PROVIDER", "openai")
+    with pytest.raises(ConfigError, match="OPENAI_API_KEY"):
+        load_settings(env_file=Path(".env.example"))
+
+
 def test_load_settings_requires_openai_api_key(monkeypatch, tmp_path):
     monkeypatch.setenv("RAG_PROVIDER", "openai")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
@@ -90,6 +118,26 @@ def test_fake_chat_model_cites_matching_chunk_and_refuses_unrelated():
         ]
     )
     assert "không tìm thấy" in refusal.content.lower() or "khong tim thay" in refusal.content.lower()
+
+
+def test_fake_chat_model_matches_three_segment_codes_and_ignores_markdown_brackets():
+    llm = FakeGroundedChatModel()
+    ctx = (
+        "[architecture#0] (source=architecture.md | section=SVC-AUTH-02)\n"
+        "Ma dich vu SVC-AUTH-02 cap phat JWT voi TTL 15 phut.\n"
+        "[Docs](https://velacloud.example/auth) va [x] bat buoc RS256."
+    )
+    ans = llm.invoke(
+        [
+            SystemMessage(content=f"Context:\n{ctx}"),
+            HumanMessage(
+                content="Dich vu SVC-AUTH-02 dam nhiem chuc nang gi va TTL cua access token la bao lau?"
+            ),
+        ]
+    )
+    assert len(FakeGroundedChatModel._parse_context_blocks(ctx)) == 1
+    assert ans.content.rstrip().endswith("[architecture#0]")
+    assert "RS256" in ans.content
 
 
 def test_build_providers_wires_ollama_and_openai_correctly(tmp_path):

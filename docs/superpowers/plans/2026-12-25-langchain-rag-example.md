@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build and publish Project #1 (`langchain-rag-example`) as a standalone, lightweight, modern LangChain v1.x Python CLI teaching core RAG fundamentals (chunking, Chroma vector + BM25 hybrid retrieval with RRF, metadata filtering, grounded citations, refusal, and Hit@K/MRR evaluation) at `/Users/ajackti/Downloads/Code/RAG/langchain-rag-example` and `https://github.com/AJackTi/langchain-rag-example`.
+**Goal:** Build and publish Project #1 (`langchain-rag-example`) as a standalone, lightweight, modern LangChain v1.x Python CLI teaching core RAG fundamentals (chunking, Chroma vector + BM25 hybrid retrieval with RRF, metadata filtering, grounded citations, refusal, and Hit@K/MRR evaluation) at `https://github.com/AJackTi/langchain-rag-example`.
 
 **Architecture:** Six small, single-responsibility Python modules under `src/langchain_rag/` (`config`, `providers`, `ingest`, `retrieval`, `rag_chain`, `eval`, `cli`) backed by local persistent Chroma + UTF-8 JSON BM25 corpus storage and a 4-document bilingual VelaCloud corpus with a 10-question golden benchmark. All automated tests run offline with deterministic `RAG_PROVIDER=fake` plus mocked wiring tests for `ollama` and `openai` providers.
 
@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Standalone local repo at `/Users/ajackti/Downloads/Code/RAG/langchain-rag-example` and public GitHub repo `https://github.com/AJackTi/langchain-rag-example`; never touch `/Users/ajackti/Downloads/Code/Go/ragflow-example`.
+- Standalone local repo (`langchain-rag-example`) and public GitHub repo `https://github.com/AJackTi/langchain-rag-example`; never touch the separate `ragflow-example` repo.
 - Python 3.13.5 isolated `.venv` inside the project (no global Anaconda package installs; no `uv` required).
 - Modern LangChain v1.x LCEL only (`langchain-core`, `langchain-text-splitters`, `langchain-chroma`, `langchain-ollama`, `langchain-openai`); zero deprecated legacy chains (`RetrievalQA`, `langchain-classic`).
 - Three providers via `RAG_PROVIDER`: `fake` (strictly a mechanical pipeline/CI stub — deterministic token-hashing embeddings + overlap extractor LLM, no synonym cheat tables or ONNX downloads), `ollama` (`qwen2.5:3b` + `nomic-embed-text`), and `openai` (supports custom `OPENAI_BASE_URL`).
@@ -33,7 +33,7 @@
 ## File Structure
 
 ```text
-/Users/ajackti/Downloads/Code/RAG/langchain-rag-example/
+langchain-rag-example/
 ├── .env.example
 ├── .gitignore
 ├── Makefile
@@ -94,7 +94,7 @@
 
 - [ ] **Step 1: Initialize repo scaffold and isolated `.venv`**
 
-Initialize `git init -b main` in `/Users/ajackti/Downloads/Code/RAG/langchain-rag-example`. Create `.gitignore` (ignoring `.env`, `.env.*` except `!.env.example`, `.venv/`, `.chroma/`, `__pycache__/`, `*.pyc`, `.pytest_cache/`, `*.egg-info/`), `.env.example` (documenting `RAG_PROVIDER=fake`, `ollama`, `openai` with placeholder values only — never real keys), `pyproject.toml` (PEP 621 `src/` layout with exact compatible version ranges from Tech Stack), and `src/langchain_rag/__init__.py`.
+Initialize `git init -b main` in `langchain-rag-example`. Create `.gitignore` (ignoring `.env`, `.env.*` except `!.env.example`, `.venv/`, `.chroma/`, `__pycache__/`, `*.pyc`, `.pytest_cache/`, `*.egg-info/`), `.env.example` (documenting `RAG_PROVIDER=fake`, `ollama`, `openai` with placeholder values only — never real keys), `pyproject.toml` (PEP 621 `src/` layout with exact compatible version ranges from Tech Stack), and `src/langchain_rag/__init__.py`.
 
 Create `.venv` and install editable package:
 ```bash

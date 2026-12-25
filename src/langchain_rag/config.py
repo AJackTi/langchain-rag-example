@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 
 ProviderName = Literal["fake", "ollama", "openai"]
 
@@ -59,6 +60,10 @@ class Settings:
                 f"Invalid chunk overlap ({self.chunk_overlap}): "
                 f"must satisfy 0 <= overlap < chunk_size ({self.chunk_size})."
             )
+        if self.min_vector_score is not None and not math.isfinite(self.min_vector_score):
+            raise ConfigError(
+                f"Invalid RAG_MIN_VECTOR_SCORE={self.min_vector_score!r}. Must be a finite float."
+            )
         if self.provider == "openai" and not (
             self.openai_api_key and self.openai_api_key.strip()
         ):
@@ -68,8 +73,12 @@ class Settings:
             )
 
 
-def _parse_int_env(name: str, default: int) -> int:
-    raw = os.getenv(name, "").strip()
+def _get_env_value(env_map: dict[str, str], name: str, default: str = "") -> str:
+    return env_map.get(name, default).strip()
+
+
+def _parse_int_env(env_map: dict[str, str], name: str, default: int) -> int:
+    raw = _get_env_value(env_map, name)
     if not raw:
         return default
     try:
@@ -78,26 +87,39 @@ def _parse_int_env(name: str, default: int) -> int:
         raise ConfigError(f"Invalid integer for {name}={raw!r}.") from exc
 
 
-def _parse_optional_float_env(name: str) -> float | None:
-    raw = os.getenv(name, "").strip()
+def _parse_optional_float_env(env_map: dict[str, str], name: str) -> float | None:
+    raw = _get_env_value(env_map, name)
     if not raw:
         return None
     try:
-        return float(raw)
+        val = float(raw)
     except ValueError as exc:
         raise ConfigError(f"Invalid float for {name}={raw!r}.") from exc
+    if not math.isfinite(val):
+        raise ConfigError(f"Invalid float for {name}={raw!r}. Must be finite.")
+    return val
 
 
 def load_settings(env_file: Path | None = None) -> Settings:
     """Load settings from optional `.env` file and process environment variables.
 
-    Existing process environment variables always take precedence over `.env`.
+    Existing process environment variables always take precedence over `.env`,
+    and reading `.env` never mutates `os.environ`.
     """
-    target_env = env_file if env_file is not None else Path(".env")
-    if target_env.is_file():
-        load_dotenv(dotenv_path=target_env, override=False)
+    if env_file is not None:
+        target_env = env_file
+    else:
+        env_override = os.getenv("RAG_ENV_FILE", "").strip()
+        target_env = Path(env_override) if env_override else Path(".env")
 
-    raw_provider = os.getenv("RAG_PROVIDER", "fake").strip().lower() or "fake"
+    merged_env: dict[str, str] = {}
+    if target_env.is_file():
+        for k, v in dotenv_values(target_env).items():
+            if v is not None:
+                merged_env[k] = v
+    merged_env.update(os.environ)
+
+    raw_provider = _get_env_value(merged_env, "RAG_PROVIDER", "fake").lower() or "fake"
     if raw_provider not in _VALID_PROVIDERS:
         raise ConfigError(
             f"Invalid RAG_PROVIDER={raw_provider!r}. "
@@ -106,18 +128,18 @@ def load_settings(env_file: Path | None = None) -> Settings:
     provider: ProviderName = raw_provider  # type: ignore[assignment]
 
     default_chat, default_embed = _DEFAULT_MODELS[provider]
-    chat_model = os.getenv("RAG_CHAT_MODEL", "").strip() or default_chat
-    embed_model = os.getenv("RAG_EMBED_MODEL", "").strip() or default_embed
+    chat_model = _get_env_value(merged_env, "RAG_CHAT_MODEL") or default_chat
+    embed_model = _get_env_value(merged_env, "RAG_EMBED_MODEL") or default_embed
     ollama_base_url = (
-        os.getenv("OLLAMA_BASE_URL", "").strip() or "http://127.0.0.1:11434"
+        _get_env_value(merged_env, "OLLAMA_BASE_URL") or "http://127.0.0.1:11434"
     )
-    openai_api_key = os.getenv("OPENAI_API_KEY", "").strip() or None
-    openai_base_url = os.getenv("OPENAI_BASE_URL", "").strip() or None
-    docs_dir = Path(os.getenv("RAG_DOCS_DIR", "").strip() or "data/docs")
-    index_dir = Path(os.getenv("RAG_INDEX_DIR", "").strip() or ".chroma")
-    chunk_size = _parse_int_env("RAG_CHUNK_SIZE", 500)
-    chunk_overlap = _parse_int_env("RAG_CHUNK_OVERLAP", 80)
-    min_vector_score = _parse_optional_float_env("RAG_MIN_VECTOR_SCORE")
+    openai_api_key = _get_env_value(merged_env, "OPENAI_API_KEY") or None
+    openai_base_url = _get_env_value(merged_env, "OPENAI_BASE_URL") or None
+    docs_dir = Path(_get_env_value(merged_env, "RAG_DOCS_DIR") or "data/docs")
+    index_dir = Path(_get_env_value(merged_env, "RAG_INDEX_DIR") or ".chroma")
+    chunk_size = _parse_int_env(merged_env, "RAG_CHUNK_SIZE", 500)
+    chunk_overlap = _parse_int_env(merged_env, "RAG_CHUNK_OVERLAP", 80)
+    min_vector_score = _parse_optional_float_env(merged_env, "RAG_MIN_VECTOR_SCORE")
 
     return Settings(
         provider=provider,

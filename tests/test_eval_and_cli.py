@@ -18,6 +18,18 @@ def test_eval_questions_file_is_valid_and_has_answerable_and_unanswerable():
     assert any(not c.answerable for c in cases)
 
 
+def test_eval_q08_substring_uniquely_matches_vat_invoice_section():
+    from langchain_rag.ingest import load_documents, split_documents_structured
+
+    cases = {c.id: c for c in load_eval_cases(Path("data/eval_questions.json"))}
+    q08 = cases["q08"]
+    docs = [d for d in load_documents(Path("data/docs")) if d.metadata["source"] == "billing_policy.md"]
+    chunks = split_documents_structured(docs, chunk_size=500, chunk_overlap=80)
+    matched = [c for c in chunks if q08.expected_substring.lower() in c.page_content.lower()]
+    assert len(matched) == 1
+    assert "VAT" in matched[0].metadata["section_path"]
+
+
 def test_evaluate_mode_computes_exact_hit_at_k_and_mrr():
     cases = [
         EvalCase("q1", "Q1", "a.md", "alpha", None, "exact_code", True),
@@ -42,6 +54,16 @@ def test_evaluate_mode_computes_exact_hit_at_k_and_mrr():
 
 
 def test_cli_end_to_end_smoke_and_safety_errors(monkeypatch, tmp_path, capsys):
+    for key in [
+        "RAG_CHAT_MODEL",
+        "RAG_EMBED_MODEL",
+        "RAG_DOCS_DIR",
+        "RAG_CHUNK_SIZE",
+        "RAG_CHUNK_OVERLAP",
+        "RAG_MIN_VECTOR_SCORE",
+    ]:
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("RAG_ENV_FILE", str(tmp_path / ".env.missing"))
     monkeypatch.setenv("RAG_PROVIDER", "fake")
     monkeypatch.setenv("RAG_INDEX_DIR", str(tmp_path / ".chroma"))
 

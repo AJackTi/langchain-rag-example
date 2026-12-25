@@ -18,8 +18,10 @@ from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from langchain_rag.config import REFUSAL_MESSAGE, Settings
 
 _TOKEN_PATTERN = re.compile(r"[\w]+(?:[.-][\w]+)*", re.UNICODE)
-_CODE_PATTERN = re.compile(r"^[a-z]{2,6}[-.]\d[\w.-]*$", re.IGNORECASE)
-_CHUNK_HEADER_PATTERN = re.compile(r"^\[([^\]]+)\]\s*(.*)$")
+_CODE_PATTERN = re.compile(
+    r"^[a-z]{2,6}(?:[-.][a-z0-9]+)*[-.]\d[\w.-]*$", re.IGNORECASE
+)
+_CHUNK_HEADER_PATTERN = re.compile(r"^\[([^\[\]\s]+#[^\[\]\s]+)\]\s*(.*)$")
 
 _STOPWORDS = frozenset(
     {

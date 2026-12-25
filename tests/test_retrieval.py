@@ -96,3 +96,42 @@ def test_bm25_and_hybrid_rank_exact_code_and_respect_filters_and_empty_queries(t
 
     # Whitespace-only query returns empty safely
     assert retriever.retrieve("   ", mode="hybrid", k=3) == []
+
+
+def test_retriever_handles_punctuation_only_corpus_without_zero_division(tmp_path):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "symbols.txt").write_text("--- !!! ???", encoding="utf-8")
+    settings = Settings(
+        provider="fake",
+        chat_model="fake-grounded",
+        embed_model="fake-hash-128",
+        ollama_base_url="http://127.0.0.1:11434",
+        openai_api_key=None,
+        openai_base_url=None,
+        docs_dir=docs,
+        index_dir=tmp_path / ".chroma",
+    )
+    emb = FakeHashEmbeddings()
+    ingest_corpus(settings, embeddings=emb)
+    retriever = HybridRetriever(settings, embeddings=emb)
+    assert retriever.retrieve("anything", mode="bm25", k=3) == []
+
+
+def test_retriever_raises_actionable_error_on_embedding_dimension_mismatch(tmp_path):
+    settings = _make_settings(tmp_path)
+    ingest_corpus(settings, embeddings=FakeHashEmbeddings(dim=64))
+    retriever = HybridRetriever(settings, embeddings=FakeHashEmbeddings(dim=128))
+    with pytest.raises(IndexNotFoundError, match="ingest"):
+        retriever.retrieve("ERR-4021", mode="vector", k=3)
+
+
+def test_retriever_rejects_nan_min_vector_score(tmp_path):
+    from langchain_rag.config import ConfigError
+
+    settings = _make_settings(tmp_path)
+    emb = FakeHashEmbeddings()
+    ingest_corpus(settings, embeddings=emb)
+    retriever = HybridRetriever(settings, embeddings=emb)
+    with pytest.raises(ConfigError, match="min_vector_score"):
+        retriever.retrieve("ERR-4021", mode="vector", k=3, min_vector_score=float("nan"))

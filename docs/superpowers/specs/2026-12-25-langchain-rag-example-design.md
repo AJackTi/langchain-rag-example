@@ -1,9 +1,9 @@
 # Design Document: `langchain-rag-example` (Project #1 of 8)
 
 - **Date:** 2026-12-25
-- **Target Local Path:** `/Users/ajackti/Downloads/Code/RAG/langchain-rag-example`
+- **Target Local Path:** `<workspace>/langchain-rag-example`
 - **Target GitHub Repo:** `https://github.com/AJackTi/langchain-rag-example` (default: public; user may override to private)
-- **Project Sequence Context:** Project #1 of 8 strictly separate RAG learning repos (`LangChain` → `LangGraph` → `Flowise` → `AnythingLLM` → `Pathway` → `PrivateGPT` → `Dify`; `RAGFlow` already exists in `/Users/ajackti/Downloads/Code/Go/ragflow-example` + fork `AJackTi/ragflow`).
+- **Project Sequence Context:** Project #1 of 8 strictly separate RAG learning repos (`LangChain` → `LangGraph` → `Flowise` → `AnythingLLM` → `Pathway` → `PrivateGPT` → `Dify`; `RAGFlow` already exists in a separate `ragflow-example` repo + fork `AJackTi/ragflow`).
 
 ---
 
@@ -51,7 +51,7 @@ The user wants to deeply learn and master Retrieval-Augmented Generation (RAG) h
 - **Hardware:** macOS Apple Silicon (M1 Pro, 10 cores, 16 GB unified RAM, ~96 GB free disk).
 - **Toolchain available:** Python 3.13.5 (`pip 25.1`, no `uv` installed — use standard `python3 -m venv .venv`), `git`, `gh` (authenticated as `AJackTi`).
 - **Credentials:** No LLM API keys are currently exported in the shell; Ollama is installed (`0.40.25`) but daemon is stopped.
-- **Isolation:** Must live in its own standalone directory (`/Users/ajackti/Downloads/Code/RAG/langchain-rag-example`) and own GitHub repo (`AJackTi/langchain-rag-example`), completely independent of `/Users/ajackti/Downloads/Code/Go/ragflow-example`.
+- **Isolation:** Must live in its own standalone directory (`langchain-rag-example`) and own GitHub repo (`AJackTi/langchain-rag-example`), completely independent of `ragflow-example`.
 - **Security hygiene:**
   - Secrets read exclusively from environment / `.env` (gitignored); `.env.example` contains placeholders only.
   - Document ingestion validates resolved paths stay within the configured base documents directory (`Path.resolve()` + `is_relative_to`) to prevent path traversal.
@@ -62,7 +62,7 @@ The user wants to deeply learn and master Retrieval-Augmented Generation (RAG) h
 ## 4. Approaches Considered
 
 1. **Approach 1 (Selected by user): Standalone lean example repository per library on `AJackTi`**
-   - *Design:* Create `/Users/ajackti/Downloads/Code/RAG/<lib>-rag-example` and push to `AJackTi/<lib>-rag-example`. Each repo contains clean, runnable code/config focused on that library's core RAG strength, automated offline tests, Vietnamese learning README, and links to upstream official examples.
+   - *Design:* Create `<workspace>/<lib>-rag-example` and push to `AJackTi/<lib>-rag-example`. Each repo contains clean, runnable code/config focused on that library's core RAG strength, automated offline tests, Vietnamese learning README, and links to upstream official examples.
    - *Trade-offs:* Low disk/RAM overhead, fast to study line-by-line, clean GitHub portfolio; does not mirror full upstream source trees.
    - *Why chosen:* Best match for the user's explicit requirements (separate repo per lib, simple first, low RAM/CPU, deep mastery of RAG).
 2. **Approach 2 (Rejected): Fork each full upstream repo / official example repo onto `AJackTi`**
@@ -151,7 +151,7 @@ A golden evaluation file `data/eval_questions.json` (10 questions):
 ## 6. Calls Made by Assistant (for User Review)
 
 The following defaults were chosen to keep setup fast, honest, and clean (user may adjust any before approval):
-1. **Local directory:** `/Users/ajackti/Downloads/Code/RAG/langchain-rag-example` (sibling category folder next to `Go/`, `Python/`, `ML/`).
+1. **Local directory:** Standalone `langchain-rag-example` repo folder.
 2. **GitHub visibility:** Public repo at `https://github.com/AJackTi/langchain-rag-example` (matching existing public repos on `AJackTi`).
 3. **`RAG_PROVIDER=fake` contract:** Strictly a mechanical pipeline/CI stub (token-hashing embeddings, no extra ONNX downloads or fake synonym cheat tables); `.env.example` and `README.md` show how to switch to `ollama` (free local) or `openai` (cloud/OpenAI-compatible) to see real semantic-vs-hybrid quality lift.
 4. **Optional `--min-vector-score`:** Default `None` (no fragile hardcoded threshold across different embedding models); empty retrieval short-circuits cleanly, and users can experiment with `--min-vector-score` directly via CLI/env.

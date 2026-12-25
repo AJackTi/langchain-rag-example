@@ -8,11 +8,12 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 import chromadb
+from chromadb.errors import ChromaError
 from langchain_chroma import Chroma
 from langchain_core.embeddings import Embeddings
 from rank_bm25 import BM25Okapi
 
-from langchain_rag.config import Settings
+from langchain_rag.config import ConfigError, Settings
 from langchain_rag.ingest import (
     BM25_CORPUS_FILENAME,
     COLLECTION_NAME,
@@ -130,19 +131,23 @@ class HybridRetriever:
         )
 
         # Build BM25 once over the full corpus with Lucene-style non-negative IDF
-        # so small corpora (1-2 chunks) never produce negative scores for exact hits.
+        # so small corpora (1-2 chunks) never produce negative scores for exact hits,
+        # and guard against empty tokenized corpora (e.g., punctuation-only files).
         tokenized_corpus = [tokenize(rec.content) for rec in self.records]
-        self._bm25 = BM25Okapi(tokenized_corpus)
-        n_docs = len(self.records)
-        doc_freqs = self._bm25.doc_freqs
-        term_doc_counts: dict[str, int] = {}
-        for freqs in doc_freqs:
-            for term in freqs:
-                term_doc_counts[term] = term_doc_counts.get(term, 0) + 1
-        self._bm25.idf = {
-            term: math.log(1.0 + (n_docs - df + 0.5) / (df + 0.5))
-            for term, df in term_doc_counts.items()
-        }
+        if any(tokenized_corpus):
+            self._bm25: BM25Okapi | None = BM25Okapi(tokenized_corpus)
+            n_docs = len(self.records)
+            doc_freqs = self._bm25.doc_freqs
+            term_doc_counts: dict[str, int] = {}
+            for freqs in doc_freqs:
+                for term in freqs:
+                    term_doc_counts[term] = term_doc_counts.get(term, 0) + 1
+            self._bm25.idf = {
+                term: math.log(1.0 + (n_docs - df + 0.5) / (df + 0.5))
+                for term, df in term_doc_counts.items()
+            }
+        else:
+            self._bm25 = None
 
     def _matches_filter(
         self,
@@ -185,11 +190,19 @@ class HybridRetriever:
             return []
         fetch_k = min(k, matching_count)
         where = self._build_chroma_filter(category, source)
-        raw_hits = self.vectorstore.similarity_search_with_score(
-            query,
-            k=fetch_k,
-            filter=where,
-        )
+        try:
+            raw_hits = self.vectorstore.similarity_search_with_score(
+                query,
+                k=fetch_k,
+                filter=where,
+            )
+        except ChromaError as exc:
+            if "dimension" in str(exc).lower():
+                raise IndexNotFoundError(
+                    "Embedding dimension mismatch with existing Chroma index. "
+                    "Re-run `python -m langchain_rag ingest` after changing RAG_PROVIDER or RAG_EMBED_MODEL."
+                ) from exc
+            raise
         results: list[RetrievedChunk] = []
         rank = 0
         for doc, distance in raw_hits:
@@ -217,7 +230,7 @@ class HybridRetriever:
         category: str | None,
         source: str | None,
     ) -> list[RetrievedChunk]:
-        if k <= 0:
+        if k <= 0 or self._bm25 is None:
             return []
         query_tokens = tokenize(query)
         if not query_tokens:
@@ -277,6 +290,10 @@ class HybridRetriever:
             if min_vector_score is not None
             else self.settings.min_vector_score
         )
+        if effective_threshold is not None and not math.isfinite(effective_threshold):
+            raise ConfigError(
+                f"Invalid min_vector_score={effective_threshold!r}. Must be a finite float."
+            )
 
         if mode == "vector":
             return self._retrieve_vector(
