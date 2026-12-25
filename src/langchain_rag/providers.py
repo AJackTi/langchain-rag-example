@@ -114,7 +114,13 @@ class FakeGroundedChatModel(BaseChatModel):
                     blocks.append((current_id, current_lines))
                 current_id = match.group(1).strip()
                 remainder = match.group(2).strip()
-                current_lines = [remainder] if remainder else []
+                # Ignore structured metadata headers like "(source=... | section=...)"
+                if remainder and not (
+                    remainder.startswith("(source=") and remainder.endswith(")")
+                ):
+                    current_lines = [remainder]
+                else:
+                    current_lines = []
             elif current_id is not None and line:
                 current_lines.append(line)
 
@@ -154,7 +160,7 @@ class FakeGroundedChatModel(BaseChatModel):
                 continue
             code_hit = bool(q_codes & overlap)
             ratio = len(overlap) / max(len(q_tokens), 1)
-            if code_hit or (len(overlap) >= 2 and ratio >= 0.30) or (
+            if code_hit or (len(overlap) >= 2 and ratio >= 0.50) or (
                 len(q_tokens) <= 2 and len(overlap) >= 1
             ):
                 score = len(overlap) + (5.0 if code_hit else 0.0) + ratio

@@ -84,3 +84,37 @@ def test_answer_question_returns_cited_answer_and_refuses_unanswerable(tmp_path)
     oos = answer_question("Gia vang hom nay bao nhieu?", retriever, llm, mode="hybrid", k=3)
     assert oos.refused is True
     assert oos.citations == []
+
+
+def test_fake_chat_refuses_in_domain_brand_name_out_of_scope_question(tmp_path):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "architecture.md").write_text(
+        "# Kiến trúc hệ thống VelaCloud\n\n"
+        "VelaCloud là nền tảng API quản trị dữ liệu và phân tích thời gian thực.\n",
+        encoding="utf-8",
+    )
+    settings = Settings(
+        provider="fake",
+        chat_model="fake-grounded",
+        embed_model="fake-hash-128",
+        ollama_base_url="http://127.0.0.1:11434",
+        openai_api_key=None,
+        openai_base_url=None,
+        docs_dir=docs,
+        index_dir=tmp_path / ".chroma",
+    )
+    emb = FakeHashEmbeddings()
+    ingest_corpus(settings, embeddings=emb)
+    retriever = HybridRetriever(settings, embeddings=emb)
+    llm = FakeGroundedChatModel()
+
+    res = answer_question(
+        "VelaCloud có trung tâm dữ liệu trên sao Hỏa không?",
+        retriever,
+        llm,
+        mode="hybrid",
+        k=3,
+    )
+    assert res.refused is True
+    assert res.citations == []
