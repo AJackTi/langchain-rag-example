@@ -1,0 +1,92 @@
+[
+  {
+    "id": "q01",
+    "question": "Mã lỗi ERR-4021 nguyên nhân là gì và khắc phục ra sao?",
+    "expected_source": "incident_runbook.md",
+    "expected_substring": "ERR-4021",
+    "category_filter": null,
+    "query_type": "exact_code",
+    "answerable": true
+  },
+  {
+    "id": "q02",
+    "question": "Xử lý lỗi ERR-5088 khi nạp tài liệu hàng loạt như thế nào?",
+    "expected_source": "incident_runbook.md",
+    "expected_substring": "ERR-5088",
+    "category_filter": null,
+    "query_type": "exact_code",
+    "answerable": true
+  },
+  {
+    "id": "q03",
+    "question": "Dịch vụ SVC-AUTH-02 đảm nhiệm chức năng gì và TTL của access token là bao lâu?",
+    "expected_source": "architecture.md",
+    "expected_substring": "SVC-AUTH-02",
+    "category_filter": null,
+    "query_type": "exact_code",
+    "answerable": true
+  },
+  {
+    "id": "q04",
+    "question": "Khách hàng muốn đòi lại tiền sau khi mua gói Pro lần đầu thì được trong bao lâu?",
+    "expected_source": "billing_policy.md",
+    "expected_substring": "14 ngày",
+    "category_filter": null,
+    "query_type": "semantic",
+    "answerable": true
+  },
+  {
+    "id": "q05",
+    "question": "Kỹ sư mới cần cài phần mềm nào để truy cập vào mạng nội bộ và cụm staging?",
+    "expected_source": "onboarding_faq.md",
+    "expected_substring": "WireGuard VPN",
+    "category_filter": null,
+    "query_type": "semantic",
+    "answerable": true
+  },
+  {
+    "id": "q06",
+    "question": "Giới hạn số request mỗi phút cho gói Pro là bao nhiêu?",
+    "expected_source": "architecture.md",
+    "expected_substring": "120 requests/phút",
+    "category_filter": null,
+    "query_type": "semantic",
+    "answerable": true
+  },
+  {
+    "id": "q07",
+    "question": "Khi sự cố SEV-1 chưa xử lý xong thì sau bao nhiêu phút phải báo lên On-Call Tier 2?",
+    "expected_source": "incident_runbook.md",
+    "expected_substring": "15 phút",
+    "category_filter": null,
+    "query_type": "semantic",
+    "answerable": true
+  },
+  {
+    "id": "q08",
+    "question": "Muốn xin hóa đơn VAT thì gửi email tới đâu và mất mấy ngày làm việc?",
+    "expected_source": "billing_policy.md",
+    "expected_substring": "7 ngày làm việc",
+    "category_filter": "policy",
+    "query_type": "policy_filter",
+    "answerable": true
+  },
+  {
+    "id": "q09",
+    "question": "VelaCloud có trung tâm dữ liệu đặt trên sao Hỏa không?",
+    "expected_source": "",
+    "expected_substring": "",
+    "category_filter": null,
+    "query_type": "unanswerable",
+    "answerable": false
+  },
+  {
+    "id": "q10",
+    "question": "Giá cổ phiếu của VelaCloud trên sàn chứng khoán hôm nay là bao nhiêu?",
+    "expected_source": "",
+    "expected_substring": "",
+    "category_filter": null,
+    "query_type": "unanswerable",
+    "answerable": false
+  }
+]
