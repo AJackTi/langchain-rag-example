@@ -1,0 +1,143 @@
+from unittest.mock import patch
+
+import pytest
+from langchain_core.messages import HumanMessage, SystemMessage
+
+from langchain_rag.config import ConfigError, Settings, load_settings
+from langchain_rag.providers import (
+    FakeGroundedChatModel,
+    FakeHashEmbeddings,
+    build_chat_model,
+    build_embeddings,
+)
+
+
+def test_load_settings_defaults_to_fake(monkeypatch, tmp_path):
+    for key in [
+        "RAG_PROVIDER",
+        "RAG_CHAT_MODEL",
+        "RAG_EMBED_MODEL",
+        "RAG_MIN_VECTOR_SCORE",
+        "RAG_CHUNK_SIZE",
+        "RAG_CHUNK_OVERLAP",
+        "RAG_DOCS_DIR",
+        "RAG_INDEX_DIR",
+        "OLLAMA_BASE_URL",
+        "OPENAI_API_KEY",
+        "OPENAI_BASE_URL",
+    ]:
+        monkeypatch.delenv(key, raising=False)
+    settings = load_settings(env_file=tmp_path / ".env")
+    assert settings.provider == "fake"
+    assert settings.chunk_size == 500
+    assert settings.chunk_overlap == 80
+    assert settings.min_vector_score is None
+
+
+def test_load_settings_rejects_invalid_provider(monkeypatch, tmp_path):
+    monkeypatch.setenv("RAG_PROVIDER", "unknown")
+    with pytest.raises(ConfigError, match="RAG_PROVIDER"):
+        load_settings(env_file=tmp_path / ".env")
+
+
+def test_load_settings_rejects_overlap_ge_chunk_size(monkeypatch, tmp_path):
+    monkeypatch.setenv("RAG_PROVIDER", "fake")
+    monkeypatch.setenv("RAG_CHUNK_SIZE", "200")
+    monkeypatch.setenv("RAG_CHUNK_OVERLAP", "200")
+    with pytest.raises(ConfigError, match="overlap"):
+        load_settings(env_file=tmp_path / ".env")
+
+
+def test_load_settings_rejects_non_numeric_min_vector_score(monkeypatch, tmp_path):
+    monkeypatch.setenv("RAG_PROVIDER", "fake")
+    monkeypatch.setenv("RAG_MIN_VECTOR_SCORE", "not-a-float")
+    with pytest.raises(ConfigError, match="RAG_MIN_VECTOR_SCORE"):
+        load_settings(env_file=tmp_path / ".env")
+
+
+def test_load_settings_requires_openai_api_key(monkeypatch, tmp_path):
+    monkeypatch.setenv("RAG_PROVIDER", "openai")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    with pytest.raises(ConfigError, match="OPENAI_API_KEY"):
+        load_settings(env_file=tmp_path / ".env")
+
+
+def test_fake_embeddings_are_deterministic_and_unit_length():
+    emb = FakeHashEmbeddings(dim=64)
+    v1 = emb.embed_query("ERR-4021 token timeout")
+    v2 = emb.embed_query("ERR-4021 token timeout")
+    assert v1 == v2
+    assert len(v1) == 64
+    norm = sum(x * x for x in v1) ** 0.5
+    assert abs(norm - 1.0) < 1e-6
+
+
+def test_fake_chat_model_cites_matching_chunk_and_refuses_unrelated():
+    llm = FakeGroundedChatModel()
+    ctx = "[incident_runbook#0] Ma loi ERR-4021 xay ra khi JWT het han."
+    ans = llm.invoke(
+        [
+            SystemMessage(content=f"Context:\n{ctx}"),
+            HumanMessage(content="Loi ERR-4021 la gi?"),
+        ]
+    )
+    assert "[incident_runbook#0]" in ans.content
+
+    refusal = llm.invoke(
+        [
+            SystemMessage(content=f"Context:\n{ctx}"),
+            HumanMessage(content="Thoi tiet sao Hoa hom nay the nao?"),
+        ]
+    )
+    assert "không tìm thấy" in refusal.content.lower() or "khong tim thay" in refusal.content.lower()
+
+
+def test_build_providers_wires_ollama_and_openai_correctly(tmp_path):
+    ollama_cfg = Settings(
+        provider="ollama",
+        chat_model="qwen2.5:3b",
+        embed_model="nomic-embed-text",
+        ollama_base_url="http://127.0.0.1:11434",
+        openai_api_key=None,
+        openai_base_url=None,
+        docs_dir=tmp_path,
+        index_dir=tmp_path / ".chroma",
+    )
+    with patch("langchain_rag.providers.ChatOllama") as m_chat, patch(
+        "langchain_rag.providers.OllamaEmbeddings"
+    ) as m_emb:
+        build_chat_model(ollama_cfg)
+        build_embeddings(ollama_cfg)
+        m_chat.assert_called_once_with(
+            model="qwen2.5:3b", base_url="http://127.0.0.1:11434", temperature=0
+        )
+        m_emb.assert_called_once_with(
+            model="nomic-embed-text", base_url="http://127.0.0.1:11434"
+        )
+
+    openai_cfg = Settings(
+        provider="openai",
+        chat_model="gpt-4o-mini",
+        embed_model="text-embedding-3-small",
+        ollama_base_url="http://127.0.0.1:11434",
+        openai_api_key="sk-test-placeholder",
+        openai_base_url="https://api.example.com/v1",
+        docs_dir=tmp_path,
+        index_dir=tmp_path / ".chroma",
+    )
+    with patch("langchain_rag.providers.ChatOpenAI") as m_chat, patch(
+        "langchain_rag.providers.OpenAIEmbeddings"
+    ) as m_emb:
+        build_chat_model(openai_cfg)
+        build_embeddings(openai_cfg)
+        m_chat.assert_called_once_with(
+            model="gpt-4o-mini",
+            api_key="sk-test-placeholder",
+            base_url="https://api.example.com/v1",
+            temperature=0,
+        )
+        m_emb.assert_called_once_with(
+            model="text-embedding-3-small",
+            api_key="sk-test-placeholder",
+            base_url="https://api.example.com/v1",
+        )
