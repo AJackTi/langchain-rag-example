@@ -185,15 +185,16 @@ class HybridRetriever:
             return []
         fetch_k = min(k, matching_count)
         where = self._build_chroma_filter(category, source)
-        raw_hits = self.vectorstore.similarity_search_with_relevance_scores(
+        raw_hits = self.vectorstore.similarity_search_with_score(
             query,
             k=fetch_k,
             filter=where,
         )
         results: list[RetrievedChunk] = []
         rank = 0
-        for doc, score in raw_hits:
-            score_val = float(score)
+        for doc, distance in raw_hits:
+            # Collection uses hnsw:space="cosine", so Chroma returns cosine distance (1 - cos_sim).
+            score_val = 1.0 - float(distance)
             if min_vector_score is not None and score_val < min_vector_score:
                 continue
             rank += 1
