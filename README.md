@@ -157,3 +157,7 @@ Built-in security practices:
 * **Official LangChain RAG deep-dive course:** [langchain-ai/rag-from-scratch](https://github.com/langchain-ai/rag-from-scratch) *(Query Translation, Routing, Multi-Representation Indexing, RAPTOR, CRAG, Self-RAG)*
 * **Official LangChain Python Docs:** [LangChain RAG Tutorial](https://docs.langchain.com/oss/python/langchain/rag)
 * **Next in series (#2/8):** [langgraph-rag-example](https://github.com/AJackTi/langgraph-rag-example) — upgrading from Core RAG to **Agentic RAG, Corrective RAG (CRAG) & Self-RAG**.
+
+## License
+
+[MIT](LICENSE)
