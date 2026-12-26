@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=69.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,11 +7,14 @@ name = "langchain-rag-example"
 version = "0.1.0"
 description = "Core RAG learning lab with modern LangChain v1.x (Chunking, Chroma, BM25+RRF Hybrid, Citations, Eval)"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "langchain-core>=1.9.0,<2.0.0",
     "langchain-text-splitters>=1.2.0,<2.0.0",
     "langchain-chroma>=1.2.0,<2.0.0",
+    "chromadb>=1.5.5,<2.0.0",
     "langchain-ollama>=1.2.0,<2.0.0",
     "langchain-openai>=1.8.0,<2.0.0",
     "rank-bm25>=0.2.2,<1.0.0",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -16,7 +17,6 @@ from rank_bm25 import BM25Okapi
 from langchain_rag.config import ConfigError, Settings
 from langchain_rag.ingest import (
     BM25_CORPUS_FILENAME,
-    COLLECTION_NAME,
     ChunkRecord,
     load_bm25_corpus,
 )
@@ -45,7 +45,7 @@ class RetrievedChunk:
 
 def tokenize(text: str) -> list[str]:
     """Unicode-aware tokenizer that preserves hyphenated/dotted codes like `err-4021`."""
-    return [tok.lower() for tok in _TOKEN_PATTERN.findall(text)]
+    return [tok.lower() for tok in _TOKEN_PATTERN.findall(unicodedata.normalize("NFC", text))]
 
 
 def reciprocal_rank_fusion(
@@ -108,7 +108,8 @@ class HybridRetriever:
                 "Run `python -m langchain_rag ingest` first."
             )
 
-        self.records: list[ChunkRecord] = load_bm25_corpus(bm25_path)
+        corpus = load_bm25_corpus(bm25_path)
+        self.records: list[ChunkRecord] = corpus.records
         if not self.records:
             raise IndexNotFoundError(
                 f"Index at '{settings.index_dir}' contains 0 chunks. "
@@ -117,16 +118,22 @@ class HybridRetriever:
 
         client = chromadb.PersistentClient(path=str(settings.index_dir))
         existing = {c.name for c in client.list_collections()}
-        if COLLECTION_NAME not in existing:
+        if corpus.collection not in existing:
             raise IndexNotFoundError(
-                f"Chroma collection '{COLLECTION_NAME}' not found in '{settings.index_dir}'. "
+                f"Chroma collection '{corpus.collection}' missing in '{settings.index_dir}'. "
                 "Run `python -m langchain_rag ingest` first."
+            )
+        chroma_count = client.get_collection(corpus.collection).count()
+        if chroma_count != len(self.records):
+            raise IndexNotFoundError(
+                f"Chroma index ({chroma_count} chunks) is out of sync with BM25 corpus "
+                f"({len(self.records)} chunks). Run `python -m langchain_rag ingest` to rebuild."
             )
 
         emb = embeddings if embeddings is not None else build_embeddings(settings)
         self.vectorstore = Chroma(
             client=client,
-            collection_name=COLLECTION_NAME,
+            collection_name=corpus.collection,
             embedding_function=emb,
         )
 

@@ -44,6 +44,8 @@ class Settings:
     chunk_size: int = 500
     chunk_overlap: int = 80
     min_vector_score: float | None = None
+    openai_embed_base_url: str | None = None
+    openai_embed_api_key: str | None = None
 
     def __post_init__(self) -> None:
         if self.provider not in _VALID_PROVIDERS:
@@ -70,6 +72,11 @@ class Settings:
             raise ConfigError(
                 "OPENAI_API_KEY is required when RAG_PROVIDER=openai. "
                 "Set it in your environment or .env file."
+            )
+        if self.openai_embed_base_url and not self.openai_embed_api_key:
+            # Never send the chat provider's key to a different embedding host.
+            raise ConfigError(
+                "RAG_EMBED_API_KEY is required when RAG_EMBED_BASE_URL is set."
             )
 
 
@@ -153,4 +160,6 @@ def load_settings(env_file: Path | None = None) -> Settings:
         chunk_size=chunk_size,
         chunk_overlap=chunk_overlap,
         min_vector_score=min_vector_score,
+        openai_embed_base_url=_get_env_value(merged_env, "RAG_EMBED_BASE_URL") or None,
+        openai_embed_api_key=_get_env_value(merged_env, "RAG_EMBED_API_KEY") or None,
     )

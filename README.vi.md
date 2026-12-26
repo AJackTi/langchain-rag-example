@@ -2,7 +2,7 @@
 
 # LangChain v1.x RAG Example (`langchain-rag-example`)
 
-> **Dự án #1 / 8 trong lộ trình học thực chiến RAG (mỗi thư viện một repo độc lập):**
+> **Dự án #1 / 9 trong lộ trình học thực chiến RAG (mỗi thư viện một repo độc lập):**
 > Nắm vững toàn bộ kiến thức **Core RAG** từ gốc bằng **LangChain v1.x** (LCEL hiện đại, không dùng các chain cũ đã bỏ như `RetrievalQA`), chạy nhẹ trên máy cá nhân (Apple Silicon 16 GB RAM, không cần Docker).
 
 ```text
@@ -32,7 +32,7 @@ Chroma Vector Store      BM25 JSON Corpus                │
 | 2 | **Structure-aware vs Naive Chunking** | Cắt theo số ký tự cố định làm gãy tiêu đề và ngữ cảnh; cắt 2 tầng (`MarkdownHeaderTextSplitter` → `RecursiveCharacterTextSplitter`) giữ nguyên ngữ nghĩa từng mục. | `split_documents_structured()` vs `split_documents_naive()` |
 | 3 | **Dense Vector Search (Chroma)** | Tìm theo ngữ nghĩa (cosine similarity), xử lý tốt câu hỏi diễn đạt lại (paraphrase). | `HybridRetriever._retrieve_vector()` |
 | 4 | **BM25 + Hybrid Search (RRF)** | Pure vector dễ trượt với mã định danh chính xác (`ERR-4021`, `SVC-AUTH-02`, `SLA-99.95`). Kết hợp **Dense + BM25** bằng **Reciprocal Rank Fusion** (`1 / (60 + rank)`) cho kết quả ổn định nhất. | `tokenize()`, `reciprocal_rank_fusion()` |
-| 5 | **Grounded Prompting, Citations & Refusal** | Ép LLM chỉ trả lời từ Context kèm trích dẫn `[chunk_id]`, lọc bỏ citation giả, và **ngắn mạch từ chối** trước khi gọi LLM nếu retrieval không tìm được chunk phù hợp. | `src/langchain_rag/rag_chain.py` |
+| 5 | **Grounded Prompting, Citations & Refusal** | Ép LLM chỉ trả lời từ Context kèm trích dẫn `[chunk_id]`, và **từ chối** mọi câu trả lời không có citation hợp lệ hoặc trích dẫn `chunk_id` không hề được truy xuất. Nếu retrieval không trả về chunk nào thì từ chối ngay mà không gọi LLM (hybrid/vector luôn trả về chunk gần nhất trừ khi đặt `min_vector_score`). | `src/langchain_rag/rag_chain.py` |
 | 6 | **Retrieval Evaluation (`Hit@K`, `MRR`)** | Không đánh giá RAG bằng cảm giác — đo định lượng `vector` vs `bm25` vs `hybrid` trên bộ câu hỏi chuẩn hóa (`data/eval_questions.json`). | `src/langchain_rag/eval.py` |
 
 ---
@@ -78,17 +78,17 @@ Repo hỗ trợ 3 chế độ qua biến `RAG_PROVIDER` trong `.env`:
    ```
 3. Chạy lại `make ingest` (bắt buộc re-ingest mỗi khi đổi embedding model vì số chiều vector thay đổi!) rồi chạy `make eval` và `ask`.
 
-### C. `RAG_PROVIDER=openai` *(nhẹ RAM nhất ~250 MB — hỗ trợ OpenAI, Gemini, OpenRouter, Groq)*
+### C. `RAG_PROVIDER=openai` *(nhẹ RAM nhất ~250 MB — hỗ trợ OpenAI)*
 Sửa `.env` (chỉ đặt key ở file `.env` cá nhân, tuyệt đối không commit):
 ```dotenv
 RAG_PROVIDER=openai
 OPENAI_API_KEY=your-real-api-key
 RAG_CHAT_MODEL=gpt-4o-mini
 RAG_EMBED_MODEL=text-embedding-3-small
-# Tùy chọn: trỏ sang endpoint tương thích OpenAI (Gemini / OpenRouter / Groq)
-# OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
 ```
 Sau đó chạy lại `make ingest`.
+
+Chế độ này chỉ được viết cho API của chính OpenAI; bộ test không gọi endpoint thật nào. Các endpoint tương thích OpenAI khác (Gemini, OpenRouter, ...) có thể cấu hình qua `OPENAI_BASE_URL` nhưng **chưa được kiểm thử**: khi đó embedding được gửi dạng văn bản thuần thay vì token ID của OpenAI, và endpoint phải phục vụ cả chat lẫn embedding. Với endpoint chỉ có chat như Groq, hãy trỏ embedding sang nơi khác bằng `RAG_EMBED_BASE_URL` và `RAG_EMBED_API_KEY` (cũng chưa kiểm thử live; bắt buộc có key riêng để key chat không bao giờ bị gửi sang host khác).
 
 ---
 
@@ -104,7 +104,7 @@ Quan sát cách naive splitting cắt ngang câu/tiêu đề và mất `section_
 ```bash
 .venv/bin/python -m langchain_rag ingest
 ```
-Chạy lại lệnh này sau khi thêm/sửa/xóa file trong `data/docs/`: cả Chroma collection lẫn `.chroma/bm25_corpus.json` đều được đồng bộ sạch, không trùng chunk cũ.
+Chạy lại lệnh này sau khi thêm/sửa/xóa file trong `data/docs/`: cả Chroma collection lẫn `.chroma/bm25_corpus.json` đều được đồng bộ sạch, không trùng chunk cũ. Chỉ mục mới được dựng song song rồi mới thay thế, nên nếu ingest lỗi giữa chừng thì chỉ mục cũ vẫn dùng được.
 
 ### Bài 3: So sánh `vector` vs `bm25` vs `hybrid` + lọc Metadata
 ```bash
@@ -129,6 +129,8 @@ Chạy lại lệnh này sau khi thêm/sửa/xóa file trong `data/docs/`: cả 
 .venv/bin/python -m langchain_rag ask "VelaCloud có trung tâm dữ liệu đặt trên sao Hỏa không?" --mode hybrid --k 3
 ```
 
+Dòng `Reason` cho biết vì sao bị từ chối: `no_evidence`, `model_declined`, `no_valid_citation` hoặc `unknown_citation`. Model nhỏ hay quên trích dẫn sẽ bị từ chối. Bước này chỉ kiểm tra `chunk_id` có thật, không kiểm tra nội dung chunk có chứng minh câu trả lời hay không (xem Self-RAG ở repo #2).
+
 ### Bài 5: Đo chất lượng retrieval bằng `Hit@K` và `MRR`
 ```bash
 .venv/bin/python -m langchain_rag eval --k 3
@@ -148,6 +150,8 @@ Các nguyên tắc an toàn đã áp dụng trong dự án:
 * **Không lưu bí mật trong mã nguồn:** `.env` nằm trong `.gitignore`; chỉ `.env.example` (giá trị giả) được đưa lên Git.
 * **Không dùng `pickle`:** chỉ mục BM25 được lưu dạng UTF-8 JSON an toàn (`.chroma/bm25_corpus.json`) với cơ chế ghi nguyên tử (atomic replace).
 * **Chặn path traversal & symlink escape:** mọi đường dẫn tài liệu được kiểm tra bằng `Path.resolve().is_relative_to(base_dir.resolve())`.
+* **Context không đáng tin cậy:** văn bản truy xuất nằm trong khối `<context>` ở human message, không nằm trong system prompt. Cách này giảm rủi ro prompt injection chứ không loại bỏ hoàn toàn.
+* **Dependency khóa hash:** `make setup` cài từ `requirements.lock`; chạy `make lock` (cần `uv`) sau khi sửa dependency.
 * **CLI thuần:** không mở cổng mạng hay web server ra bên ngoài.
 
 ---
@@ -156,4 +160,4 @@ Các nguyên tắc an toàn đã áp dụng trong dự án:
 
 * **Bộ bài học RAG từng bước chính thức của LangChain:** [langchain-ai/rag-from-scratch](https://github.com/langchain-ai/rag-from-scratch) *(Query Translation, Routing, Multi-Representation Indexing, RAPTOR, CRAG, Self-RAG)*
 * **Tài liệu chính thức LangChain Python:** [LangChain RAG Tutorial](https://docs.langchain.com/oss/python/langchain/rag)
-* **Dự án tiếp theo trong lộ trình (#2/8):** [langgraph-rag-example](https://github.com/AJackTi/langgraph-rag-example) — nâng cấp từ Core RAG lên **Agentic RAG, Corrective RAG (CRAG) & Self-RAG**.
+* **Dự án tiếp theo trong lộ trình (#2/9):** [langgraph-rag-example](https://github.com/AJackTi/langgraph-rag-example) — nâng cấp từ Core RAG lên **Agentic RAG, Corrective RAG (CRAG) & Self-RAG**.

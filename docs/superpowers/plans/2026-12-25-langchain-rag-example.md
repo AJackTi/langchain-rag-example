@@ -825,7 +825,7 @@ git commit -m "feat: add retrieval evaluator, CLI subcommands, and Makefile"
 - [ ] **Step 1: Write comprehensive Vietnamese `README.md`**
 
 Include:
-1. Tổng quan & vị trí trong lộ trình học RAG (Dự án #1/8: Core RAG với LangChain v1.x).
+1. Tổng quan & vị trí trong lộ trình học RAG (Dự án #1/9: Core RAG với LangChain v1.x).
 2. 6 kiến thức RAG cốt lõi được minh họa trong repo (Document Ingestion & Metadata, Structure-aware vs Naive Chunking, Dense Embeddings & Chroma, BM25 + Hybrid RRF Search, Grounded Prompting + Citations + Refusal, Retrieval Evaluation `Hit@K` / `MRR`).
 3. Hướng dẫn cài đặt 3 bước (`.venv`, chạy ngay với `RAG_PROVIDER=fake`, cách chuyển sang `ollama` local miễn phí trên M1 Pro 16 GB RAM, hoặc `openai` / Gemini / OpenRouter qua `OPENAI_BASE_URL`), ghi rõ lưu ý minh bạch rằng `fake` chỉ là stub chạy thử pipeline còn `ollama`/`openai` mới phản ánh chất lượng semantic thật khi chạy `eval`.
 4. 5 bài thực hành từng bước kèm lệnh chạy sẵn (`ingest`, `inspect-chunks`, `retrieve --mode vector|bm25|hybrid`, `ask`, `eval`, `--min-vector-score`, `--category`).
