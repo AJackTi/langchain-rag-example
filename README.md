@@ -2,7 +2,7 @@
 
 # LangChain v1.x RAG Example (`langchain-rag-example`)
 
-> **Project #1 / 8 in the hands-on RAG Mastery Series (one standalone repo per framework):**
+> **Project #1 / 9 in the hands-on RAG Mastery Series (one standalone repo per framework):**
 > Master **Core RAG** from first principles with modern **LangChain v1.x** (LCEL — no legacy deprecated chains like `RetrievalQA`). Runs lightweight on a personal laptop (Apple Silicon 16 GB RAM, zero Docker required).
 
 ```text
@@ -32,7 +32,7 @@ Chroma Vector Store      BM25 JSON Corpus                │
 | 2 | **Structure-aware vs Naive Chunking** | Fixed-size character slicing breaks headings and context; two-stage splitting (`MarkdownHeaderTextSplitter` → `RecursiveCharacterTextSplitter`) preserves section semantics. | `split_documents_structured()` vs `split_documents_naive()` |
 | 3 | **Dense Vector Search (Chroma)** | Retrieves by semantic similarity (cosine distance), handling paraphrased queries effectively. | `HybridRetriever._retrieve_vector()` |
 | 4 | **BM25 + Hybrid Search (RRF)** | Pure dense search often misses exact identifiers (`ERR-4021`, `SVC-AUTH-02`, `SLA-99.95`). Fusing **Dense + BM25** via **Reciprocal Rank Fusion** (`1 / (60 + rank)`) delivers robust recall. | `tokenize()`, `reciprocal_rank_fusion()` |
-| 5 | **Grounded Prompting, Citations & Refusal** | Constrains the LLM to answer strictly from context with `[chunk_id]` citations, filters fabricated citations, and **short-circuits with a refusal** before invoking the LLM when retrieval finds no relevant chunks. | `src/langchain_rag/rag_chain.py` |
+| 5 | **Grounded Prompting, Citations & Refusal** | Constrains the LLM to answer strictly from context with `[chunk_id]` citations, and **refuses** any answer that has no valid citation or cites a `chunk_id` that was never retrieved. When retrieval returns no chunks it refuses without calling the LLM (hybrid/vector always return the nearest chunks unless you set `min_vector_score`). | `src/langchain_rag/rag_chain.py` |
 | 6 | **Retrieval Evaluation (`Hit@K`, `MRR`)** | Measure RAG quantitatively instead of guessing — benchmark `vector` vs `bm25` vs `hybrid` against a curated evaluation set (`data/eval_questions.json`). | `src/langchain_rag/eval.py` |
 
 ---
@@ -78,17 +78,17 @@ Configure `RAG_PROVIDER` in `.env` to choose between 3 modes:
    ```
 3. Re-run `make ingest` (always re-ingest after changing embedding models because vector dimensions change), then run `make eval` and `ask`.
 
-### C. `RAG_PROVIDER=openai` *(lightest RAM ~250 MB — supports OpenAI, Gemini, OpenRouter, Groq)*
+### C. `RAG_PROVIDER=openai` *(lightest RAM ~250 MB — supports OpenAI)*
 Update your private `.env` (never commit real keys):
 ```dotenv
 RAG_PROVIDER=openai
 OPENAI_API_KEY=your-real-api-key
 RAG_CHAT_MODEL=gpt-4o-mini
 RAG_EMBED_MODEL=text-embedding-3-small
-# Optional: point to any OpenAI-compatible endpoint (Gemini / OpenRouter / Groq)
-# OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
 ```
 Then re-run `make ingest`.
+
+OpenAI itself is the only hosted API this mode was written against; no live endpoint is exercised by the test suite. Other OpenAI-compatible endpoints (Gemini, OpenRouter, ...) can be set through `OPENAI_BASE_URL` but are **untested**: embeddings are then sent as plain text rather than OpenAI token IDs, and the endpoint must serve both chat and embeddings. For a chat-only endpoint such as Groq, point embeddings elsewhere with `RAG_EMBED_BASE_URL` and `RAG_EMBED_API_KEY` (also untested live; the separate key is required so your chat key is never sent to another host).
 
 ---
 
@@ -104,7 +104,7 @@ Observe how naive chunking cuts across headings and drops `section_path`, while 
 ```bash
 .venv/bin/python -m langchain_rag ingest
 ```
-Re-run after editing/adding/deleting files in `data/docs/`: both the Chroma collection and `.chroma/bm25_corpus.json` synchronize cleanly without duplicate stale chunks.
+Re-run after editing/adding/deleting files in `data/docs/`: both the Chroma collection and `.chroma/bm25_corpus.json` synchronize cleanly without duplicate stale chunks. The new index is built beside the old one and then swapped in, so a failed ingest leaves the old index usable.
 
 ### Lab 3: Compare `vector` vs `bm25` vs `hybrid` + Metadata Filtering
 ```bash
@@ -129,6 +129,8 @@ Re-run after editing/adding/deleting files in `data/docs/`: both the Chroma coll
 .venv/bin/python -m langchain_rag ask "Does VelaCloud operate a datacenter on Mars?" --mode hybrid --k 3
 ```
 
+The `Reason` line says why an answer was refused: `no_evidence`, `model_declined`, `no_valid_citation` or `unknown_citation`. Small models that forget to cite are refused. This only checks that each `chunk_id` is real, not that the chunk proves the claim (see Self-RAG in repo #2).
+
 ### Lab 5: Benchmark Retrieval Quality with `Hit@K` and `MRR`
 ```bash
 .venv/bin/python -m langchain_rag eval --k 3
@@ -148,6 +150,8 @@ Built-in security practices:
 * **No secrets in source control:** `.env` is gitignored; `.env.example` contains placeholders only.
 * **No `pickle` deserialization:** the BM25 index is persisted as UTF-8 JSON (`.chroma/bm25_corpus.json`) with atomic file replacement.
 * **Path-traversal & symlink-escape guards:** every document path is verified via `Path.resolve().is_relative_to(base_dir.resolve())`.
+* **Untrusted context:** retrieved text goes in a `<context>` block in the human message, not in the system prompt. This reduces prompt-injection risk; it does not remove it.
+* **Hash-locked dependencies:** `make setup` installs from `requirements.lock`; run `make lock` (needs `uv`) after changing dependencies.
 * **Pure CLI:** opens no network ports or external listeners.
 
 ---
@@ -156,7 +160,7 @@ Built-in security practices:
 
 * **Official LangChain RAG deep-dive course:** [langchain-ai/rag-from-scratch](https://github.com/langchain-ai/rag-from-scratch) *(Query Translation, Routing, Multi-Representation Indexing, RAPTOR, CRAG, Self-RAG)*
 * **Official LangChain Python Docs:** [LangChain RAG Tutorial](https://docs.langchain.com/oss/python/langchain/rag)
-* **Next in series (#2/8):** [langgraph-rag-example](https://github.com/AJackTi/langgraph-rag-example) — upgrading from Core RAG to **Agentic RAG, Corrective RAG (CRAG) & Self-RAG**.
+* **Next in series (#2/9):** [langgraph-rag-example](https://github.com/AJackTi/langgraph-rag-example) — upgrading from Core RAG to **Agentic RAG, Corrective RAG (CRAG) & Self-RAG**.
 
 ## License
 

@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
+import re
+import unicodedata
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import chromadb
-from langchain_chroma import Chroma
+from chromadb.api import ClientAPI
+from chromadb.errors import ChromaError
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_text_splitters import (
@@ -19,6 +25,8 @@ from langchain_text_splitters import (
 
 from langchain_rag.config import Settings
 from langchain_rag.providers import build_embeddings
+
+logger = logging.getLogger(__name__)
 
 COLLECTION_NAME = "langchain_rag_chunks"
 BM25_CORPUS_FILENAME = "bm25_corpus.json"
@@ -42,6 +50,14 @@ class ChunkRecord:
     chunk_id: str
     content: str
     metadata: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class BM25Corpus:
+    """Chunk records plus the Chroma collection that holds their vectors."""
+
+    collection: str
+    records: list[ChunkRecord]
 
 
 @dataclass(frozen=True)
@@ -85,6 +101,7 @@ def load_documents(docs_dir: Path) -> list[Document]:
 
     base_resolved = docs_dir.resolve()
     docs: list[Document] = []
+    seen_resolved: set[Path] = set()
 
     for entry in sorted(docs_dir.rglob("*")):
         rel_parts = entry.relative_to(docs_dir).parts
@@ -96,13 +113,14 @@ def load_documents(docs_dir: Path) -> list[Document]:
             continue
 
         resolved = resolve_safe_path(entry, base_resolved)
-        if not resolved.is_file():
+        if not resolved.is_file() or resolved in seen_resolved:
             continue
         resolved_rel = resolved.relative_to(base_resolved)
         if any(part.startswith(".") for part in resolved_rel.parts):
             continue
         if resolved.suffix.lower() not in ALLOWED_EXTENSIONS:
             continue
+        seen_resolved.add(resolved)
 
         text = resolved.read_text(encoding="utf-8").strip()
         if not text:
@@ -124,6 +142,12 @@ def load_documents(docs_dir: Path) -> list[Document]:
     return docs
 
 
+def _safe_chunk_prefix(source: str) -> str:
+    """Turn a relative path into a prefix that `[chunk_id]` citations can carry verbatim."""
+    rel_stem = unicodedata.normalize("NFC", Path(source).with_suffix("").as_posix())
+    return re.sub(r"[^\w./-]+", "_", rel_stem)
+
+
 def split_documents_structured(
     docs: list[Document],
     chunk_size: int = 500,
@@ -140,13 +164,12 @@ def split_documents_structured(
         separators=["\n\n", "\n", ". ", " ", ""],
     )
 
-    # Compute collision-free chunk prefixes: use relative stem unless two files share
-    # the same relative stem with different extensions (e.g. guide.md and guide.txt).
-    rel_stem_counts: dict[str, int] = {}
+    # Files whose prefixes collide (guide.md/guide.txt, "my guide"/"my_guide") get a
+    # short hash of their full path appended.
+    prefix_counts: dict[str, int] = {}
     for doc in docs:
-        src = str(doc.metadata.get("source", "unknown"))
-        rel_stem = Path(src).with_suffix("").as_posix()
-        rel_stem_counts[rel_stem] = rel_stem_counts.get(rel_stem, 0) + 1
+        prefix = _safe_chunk_prefix(str(doc.metadata.get("source", "unknown")))
+        prefix_counts[prefix] = prefix_counts.get(prefix, 0) + 1
 
     output: list[Document] = []
     for doc in docs:
@@ -154,9 +177,10 @@ def split_documents_structured(
         stem = str(doc.metadata.get("stem") or Path(source).stem)
         category = str(doc.metadata.get("category", "general"))
         ext = str(doc.metadata.get("ext") or Path(source).suffix.lower())
-        rel_stem = Path(source).with_suffix("").as_posix()
-        raw_prefix = source if rel_stem_counts.get(rel_stem, 0) > 1 else rel_stem
-        chunk_prefix = "_".join(raw_prefix.split())
+        chunk_prefix = _safe_chunk_prefix(source)
+        if prefix_counts[chunk_prefix] > 1:
+            short_hash = hashlib.sha256(source.encode("utf-8")).hexdigest()[:6]
+            chunk_prefix = f"{chunk_prefix}_{short_hash}"
 
         if ext == ".md":
             section_docs = md_splitter.split_text(doc.page_content)
@@ -227,17 +251,20 @@ def split_documents_naive(
     return output
 
 
-def save_bm25_corpus(chunks: list[Document], path: Path) -> None:
-    """Persist chunk records as safe UTF-8 JSON (never pickle) via atomic rename."""
+def save_bm25_corpus(chunks: list[Document], path: Path, collection: str) -> None:
+    """Atomically persist chunks plus the Chroma collection they match (never pickle)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = [
-        {
-            "chunk_id": str(chunk.metadata["chunk_id"]),
-            "content": chunk.page_content,
-            "metadata": dict(chunk.metadata),
-        }
-        for chunk in chunks
-    ]
+    payload = {
+        "collection": collection,
+        "chunks": [
+            {
+                "chunk_id": str(chunk.metadata["chunk_id"]),
+                "content": chunk.page_content,
+                "metadata": dict(chunk.metadata),
+            }
+            for chunk in chunks
+        ],
+    }
     tmp_path = path.with_suffix(".json.tmp")
     tmp_path.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2),
@@ -246,13 +273,20 @@ def save_bm25_corpus(chunks: list[Document], path: Path) -> None:
     tmp_path.replace(path)
 
 
-def load_bm25_corpus(path: Path) -> list[ChunkRecord]:
-    """Load persisted UTF-8 JSON chunk records for BM25 indexing."""
+def load_bm25_corpus(path: Path) -> BM25Corpus:
+    """Load the persisted chunk records and the name of their Chroma collection."""
     raw = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(raw, list):
-        raise ValueError(f"Corrupted BM25 corpus file (expected JSON list): {path}")
+    if (
+        not isinstance(raw, dict)
+        or not isinstance(raw.get("collection"), str)
+        or not isinstance(raw.get("chunks"), list)
+    ):
+        raise ValueError(
+            f"Corrupted or outdated BM25 corpus file: {path}. "
+            "Run `python -m langchain_rag ingest` to rebuild it."
+        )
     records: list[ChunkRecord] = []
-    for item in raw:
+    for item in raw["chunks"]:
         if not isinstance(item, dict) or "chunk_id" not in item or "content" not in item:
             raise ValueError(f"Corrupted chunk entry in BM25 corpus file: {path}")
         records.append(
@@ -262,7 +296,17 @@ def load_bm25_corpus(path: Path) -> list[ChunkRecord]:
                 metadata=dict(item.get("metadata") or {}),
             )
         )
-    return records
+    return BM25Corpus(collection=raw["collection"], records=records)
+
+
+def _delete_stale_collections(client: ClientAPI, active: str) -> None:
+    """Drop superseded collections; leftovers are harmless and retried on the next ingest."""
+    try:
+        for name in [c.name for c in client.list_collections()]:
+            if name != active and name.startswith(COLLECTION_NAME):
+                client.delete_collection(name=name)
+    except ChromaError as exc:
+        logger.warning("Could not delete a superseded Chroma collection: %s", exc)
 
 
 def ingest_corpus(
@@ -287,26 +331,37 @@ def ingest_corpus(
         raise ValueError("Duplicate chunk_id detected; aborting ingest before modifying index.")
 
     emb = embeddings if embeddings is not None else build_embeddings(settings)
+    texts = [c.page_content for c in chunks]
+    vectors = emb.embed_documents(texts)
+
     settings.index_dir.mkdir(parents=True, exist_ok=True)
-
     client = chromadb.PersistentClient(path=str(settings.index_dir))
-    existing_names = {c.name for c in client.list_collections()}
-    if COLLECTION_NAME in existing_names:
-        client.delete_collection(name=COLLECTION_NAME)
-
-    vectorstore = Chroma(
-        client=client,
-        collection_name=COLLECTION_NAME,
-        embedding_function=emb,
-        collection_metadata={"hnsw:space": "cosine"},
-    )
-    vectorstore.add_documents(
-        documents=chunks,
-        ids=chunk_ids,
-    )
-
     bm25_path = settings.index_dir / BM25_CORPUS_FILENAME
-    save_bm25_corpus(chunks, bm25_path)
+
+    # Build the new index beside the old one. Replacing bm25_corpus.json, which names the
+    # active collection, is the single commit point: any earlier failure leaves the old
+    # vectors and the old BM25 file untouched and still matching each other.
+    new_name = f"{COLLECTION_NAME}_{uuid.uuid4().hex[:12]}"
+    collection = client.create_collection(
+        name=new_name,
+        metadata={"hnsw:space": "cosine"},
+    )
+    try:
+        batch_size = client.get_max_batch_size()
+        for start in range(0, len(chunks), batch_size):
+            end = start + batch_size
+            collection.add(
+                ids=chunk_ids[start:end],
+                embeddings=vectors[start:end],
+                documents=texts[start:end],
+                metadatas=[dict(c.metadata) for c in chunks[start:end]],
+            )
+        save_bm25_corpus(chunks, bm25_path, collection=new_name)
+    except Exception:
+        client.delete_collection(name=new_name)
+        raise
+
+    _delete_stale_collections(client, active=new_name)
 
     return IngestStats(
         documents_loaded=len(docs),

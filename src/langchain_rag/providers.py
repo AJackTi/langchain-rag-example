@@ -5,12 +5,13 @@ from __future__ import annotations
 import hashlib
 import math
 import re
+import unicodedata
 from typing import Any
 
 from langchain_core.callbacks import CallbackManagerForLLMRun
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_ollama import ChatOllama, OllamaEmbeddings
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
@@ -42,7 +43,7 @@ _STOPWORDS = frozenset(
 
 
 def _tokenize_text(text: str) -> list[str]:
-    return [tok.lower() for tok in _TOKEN_PATTERN.findall(text)]
+    return [tok.lower() for tok in _TOKEN_PATTERN.findall(unicodedata.normalize("NFC", text))]
 
 
 def _meaningful_tokens(text: str) -> set[str]:
@@ -93,7 +94,7 @@ class FakeHashEmbeddings(Embeddings):
 class FakeGroundedChatModel(BaseChatModel):
     """Deterministic offline chat model stub for testing grounded RAG chains.
 
-    Parses `[chunk_id]` evidence blocks from the system prompt, picks blocks
+    Parses `[chunk_id]` evidence blocks from the `<context>` section, picks blocks
     with meaningful token overlap against the user's question, and responds
     with extracted snippets + inline `[chunk_id]` citations (or REFUSAL_MESSAGE).
     """
@@ -103,12 +104,12 @@ class FakeGroundedChatModel(BaseChatModel):
         return "fake-grounded"
 
     @staticmethod
-    def _parse_context_blocks(system_text: str) -> list[tuple[str, str]]:
+    def _parse_context_blocks(context: str) -> list[tuple[str, str]]:
         blocks: list[tuple[str, list[str]]] = []
         current_id: str | None = None
         current_lines: list[str] = []
 
-        for raw_line in system_text.splitlines():
+        for raw_line in context.splitlines():
             line = raw_line.strip()
             match = _CHUNK_HEADER_PATTERN.match(line)
             if match:
@@ -138,16 +139,14 @@ class FakeGroundedChatModel(BaseChatModel):
         run_manager: CallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> ChatResult:
-        system_parts = [
-            str(m.content) for m in messages if isinstance(m, SystemMessage)
-        ]
-        human_parts = [
-            str(m.content) for m in messages if isinstance(m, HumanMessage)
-        ]
-        question = human_parts[-1] if human_parts else ""
-        q_tokens = _meaningful_tokens(question)
+        human_text = next(
+            (str(m.content) for m in reversed(messages) if isinstance(m, HumanMessage)),
+            "",
+        )
+        context, _, question = human_text.partition("</context>")
+        q_tokens = _meaningful_tokens(question.strip().removeprefix("Question:"))
         q_codes = {t for t in q_tokens if _CODE_PATTERN.match(t)}
-        blocks = self._parse_context_blocks("\n".join(system_parts))
+        blocks = self._parse_context_blocks(context)
 
         if not q_tokens or not blocks:
             return ChatResult(
@@ -198,10 +197,14 @@ def build_embeddings(settings: Settings) -> Embeddings:
             base_url=settings.ollama_base_url,
         )
     if settings.provider == "openai":
+        base_url = settings.openai_embed_base_url or settings.openai_base_url
         return OpenAIEmbeddings(
             model=settings.embed_model,
-            api_key=settings.openai_api_key,
-            base_url=settings.openai_base_url,
+            api_key=settings.openai_embed_api_key or settings.openai_api_key,
+            base_url=base_url,
+            # By default LangChain posts token-ID arrays, an OpenAI-specific input format.
+            # Custom endpoints get plain text instead.
+            check_embedding_ctx_length=base_url is None,
         )
     raise ValueError(f"Unsupported provider: {settings.provider}")
 

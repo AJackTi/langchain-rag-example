@@ -205,6 +205,8 @@ def _cmd_ask(args: argparse.Namespace, settings: Settings) -> int:
     )
     print(f"Provider : {settings.provider} (chat={settings.chat_model}, embed={settings.embed_model})")
     print(f"Mode     : {result.mode} | Retrieved: {len(result.retrieved_chunks)} | Refused: {result.refused}")
+    if result.refusal_reason:
+        print(f"Reason   : {result.refusal_reason}")
     print("\n=== Answer ===")
     print(result.answer)
     print("\n=== Verified Citations ===")
