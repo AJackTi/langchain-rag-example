@@ -1,7 +1,9 @@
+> 🌐 **Language:** **English** | [Tiếng Việt](README.vi.md)
+
 # LangChain v1.x RAG Example (`langchain-rag-example`)
 
-> **Dự án #1 / 8 trong lộ trình học thực chiến RAG (mỗi thư viện một repo độc lập):**
-> Nắm vững toàn bộ kiến thức **Core RAG** từ gốc bằng **LangChain v1.x** (LCEL hiện đại, không dùng các chain cũ đã bỏ như `RetrievalQA`), chạy nhẹ trên máy cá nhân (Apple Silicon 16 GB RAM, không cần Docker).
+> **Project #1 / 8 in the hands-on RAG Mastery Series (one standalone repo per framework):**
+> Master **Core RAG** from first principles with modern **LangChain v1.x** (LCEL — no legacy deprecated chains like `RetrievalQA`). Runs lightweight on a personal laptop (Apple Silicon 16 GB RAM, zero Docker required).
 
 ```text
 data/docs/*.md
@@ -22,136 +24,136 @@ Chroma Vector Store      BM25 JSON Corpus                │
 
 ---
 
-## 1. Sáu kiến thức RAG cốt lõi bạn sẽ nắm vững từ repo này
+## 1. Six Core RAG Concepts You Will Master
 
-| # | Kiến thức RAG | Vì sao quan trọng | Xem trực tiếp trong code |
+| # | RAG Concept | Why It Matters | Where in Code |
 |---:|---|---|---|
-| 1 | **Ingestion & Metadata** | Gắn `source`, `category`, `section_path`, `chunk_id` giúp lọc đúng phạm vi và truy ngược nguồn. Chặn path traversal / symlink escape khi đọc tài liệu. | `src/langchain_rag/ingest.py` |
-| 2 | **Structure-aware vs Naive Chunking** | Cắt theo số ký tự cố định làm gãy tiêu đề và ngữ cảnh; cắt 2 tầng (`MarkdownHeaderTextSplitter` → `RecursiveCharacterTextSplitter`) giữ nguyên ngữ nghĩa từng mục. | `split_documents_structured()` vs `split_documents_naive()` |
-| 3 | **Dense Vector Search (Chroma)** | Tìm theo ngữ nghĩa (cosine similarity), xử lý tốt câu hỏi diễn đạt lại (paraphrase). | `HybridRetriever._retrieve_vector()` |
-| 4 | **BM25 + Hybrid Search (RRF)** | Pure vector dễ trượt với mã định danh chính xác (`ERR-4021`, `SVC-AUTH-02`, `SLA-99.95`). Kết hợp **Dense + BM25** bằng **Reciprocal Rank Fusion** (`1 / (60 + rank)`) cho kết quả ổn định nhất. | `tokenize()`, `reciprocal_rank_fusion()` |
-| 5 | **Grounded Prompting, Citations & Refusal** | Ép LLM chỉ trả lời từ Context kèm trích dẫn `[chunk_id]`, lọc bỏ citation giả, và **ngắn mạch từ chối** trước khi gọi LLM nếu retrieval không tìm được chunk phù hợp. | `src/langchain_rag/rag_chain.py` |
-| 6 | **Retrieval Evaluation (`Hit@K`, `MRR`)** | Không đánh giá RAG bằng cảm giác — đo định lượng `vector` vs `bm25` vs `hybrid` trên bộ câu hỏi chuẩn hóa (`data/eval_questions.json`). | `src/langchain_rag/eval.py` |
+| 1 | **Ingestion & Metadata** | Attaching `source`, `category`, `section_path`, and `chunk_id` enables targeted filtering and source traceability. Enforces path-traversal and symlink-escape guards on document loading. | `src/langchain_rag/ingest.py` |
+| 2 | **Structure-aware vs Naive Chunking** | Fixed-size character slicing breaks headings and context; two-stage splitting (`MarkdownHeaderTextSplitter` → `RecursiveCharacterTextSplitter`) preserves section semantics. | `split_documents_structured()` vs `split_documents_naive()` |
+| 3 | **Dense Vector Search (Chroma)** | Retrieves by semantic similarity (cosine distance), handling paraphrased queries effectively. | `HybridRetriever._retrieve_vector()` |
+| 4 | **BM25 + Hybrid Search (RRF)** | Pure dense search often misses exact identifiers (`ERR-4021`, `SVC-AUTH-02`, `SLA-99.95`). Fusing **Dense + BM25** via **Reciprocal Rank Fusion** (`1 / (60 + rank)`) delivers robust recall. | `tokenize()`, `reciprocal_rank_fusion()` |
+| 5 | **Grounded Prompting, Citations & Refusal** | Constrains the LLM to answer strictly from context with `[chunk_id]` citations, filters fabricated citations, and **short-circuits with a refusal** before invoking the LLM when retrieval finds no relevant chunks. | `src/langchain_rag/rag_chain.py` |
+| 6 | **Retrieval Evaluation (`Hit@K`, `MRR`)** | Measure RAG quantitatively instead of guessing — benchmark `vector` vs `bm25` vs `hybrid` against a curated evaluation set (`data/eval_questions.json`). | `src/langchain_rag/eval.py` |
 
 ---
 
-## 2. Cài đặt nhanh (3 bước)
+## 2. Quick Start (3 Steps)
 
-Yêu cầu: **Python 3.11+** (đã kiểm thử với Python 3.13 trên macOS Apple Silicon).
+Requires **Python 3.11+** (verified on Python 3.13 / macOS Apple Silicon).
 
 ```bash
-# 1. Tạo môi trường ảo độc lập và cài gói
+# 1. Create an isolated virtual environment and install the package
 make setup
 
-# 2. Tạo file cấu hình local (không commit .env lên Git)
+# 2. Create local configuration (never commit .env to Git)
 cp .env.example .env
 
-# 3. Chạy thử toàn bộ bài demo ngay (mặc định RAG_PROVIDER=fake, không cần API key hay Ollama)
+# 3. Run the full offline demo immediately (defaults to RAG_PROVIDER=fake; no API key or Ollama needed)
 make demo
 ```
 
 ---
 
-## 3. Chọn chế độ LLM & Embedding trong `.env`
+## 3. Switching LLM & Embedding Providers in `.env`
 
-Repo hỗ trợ 3 chế độ qua biến `RAG_PROVIDER` trong `.env`:
+Configure `RAG_PROVIDER` in `.env` to choose between 3 modes:
 
-### A. `RAG_PROVIDER=fake` *(mặc định — chạy thử tức thì & CI offline)*
-* Không cần API key, không tốn RAM/GPU, không tải model.
-* **Lưu ý quan trọng:** `fake` sử dụng token-hashing embedding và bộ trích xuất từ khóa đơn giản nên **chỉ dùng để học cấu trúc pipeline, kiểm tra chunking/BM25/RRF/citation và chạy unit test**. Để thấy rõ sự vượt trội của Vector & Hybrid trên các câu hỏi đồng nghĩa (semantic paraphrase) trong `eval`, hãy chuyển sang `ollama` hoặc `openai`.
+### A. `RAG_PROVIDER=fake` *(default — instant offline demo & CI)*
+* Zero API keys, minimal RAM/CPU, no model downloads.
+* **Important:** `fake` uses deterministic token-hashing embeddings and a keyword-based stub strictly to inspect pipeline structure (chunking, BM25, RRF, citations) and run unit tests. Switch to `ollama` or `openai` to experience true semantic retrieval on paraphrased `eval` queries.
 
-### B. `RAG_PROVIDER=ollama` *(miễn phí 100%, chạy local trên Mac M1/M2/M3 16 GB RAM)*
-1. Bật Ollama và tải 2 model gọn nhẹ (~2.3 GB tổng dung lượng):
+### B. `RAG_PROVIDER=ollama` *(100% free local inference on 16 GB Apple Silicon)*
+1. Start Ollama and pull two lightweight models (~2.3 GB total):
    ```bash
    ollama serve
    ollama pull qwen2.5:3b
    ollama pull nomic-embed-text
    ```
-2. Sửa `.env`:
+2. Update `.env`:
    ```dotenv
    RAG_PROVIDER=ollama
    RAG_CHAT_MODEL=qwen2.5:3b
    RAG_EMBED_MODEL=nomic-embed-text
    OLLAMA_BASE_URL=http://127.0.0.1:11434
    ```
-3. Chạy lại `make ingest` (bắt buộc re-ingest mỗi khi đổi embedding model vì số chiều vector thay đổi!) rồi chạy `make eval` và `ask`.
+3. Re-run `make ingest` (always re-ingest after changing embedding models because vector dimensions change), then run `make eval` and `ask`.
 
-### C. `RAG_PROVIDER=openai` *(nhẹ RAM nhất ~250 MB — hỗ trợ OpenAI, Gemini, OpenRouter, Groq)*
-Sửa `.env` (chỉ đặt key ở file `.env` cá nhân, tuyệt đối không commit):
+### C. `RAG_PROVIDER=openai` *(lightest RAM ~250 MB — supports OpenAI, Gemini, OpenRouter, Groq)*
+Update your private `.env` (never commit real keys):
 ```dotenv
 RAG_PROVIDER=openai
 OPENAI_API_KEY=your-real-api-key
 RAG_CHAT_MODEL=gpt-4o-mini
 RAG_EMBED_MODEL=text-embedding-3-small
-# Tùy chọn: trỏ sang endpoint tương thích OpenAI (Gemini / OpenRouter / Groq)
+# Optional: point to any OpenAI-compatible endpoint (Gemini / OpenRouter / Groq)
 # OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
 ```
-Sau đó chạy lại `make ingest`.
+Then re-run `make ingest`.
 
 ---
 
-## 4. Năm bài thực hành để nắm chắc RAG
+## 4. Five Hands-on Labs
 
-### Bài 1: So sánh Naive Chunking vs Structure-aware Chunking
+### Lab 1: Compare Naive Chunking vs Structure-aware Chunking
 ```bash
 .venv/bin/python -m langchain_rag inspect-chunks --file data/docs/incident_runbook.md --chunk-size 350 --chunk-overlap 50
 ```
-Quan sát cách naive splitting cắt ngang câu/tiêu đề và mất `section_path`, trong khi structure-aware splitting giữ trọn bối cảnh từng mục `Runbook > Mã lỗi xác thực > ERR-4021`.
+Observe how naive chunking cuts across headings and drops `section_path`, while structure-aware chunking retains the full hierarchical header trail.
 
-### Bài 2: Ingest dữ liệu & kiểm tra idempotency
+### Lab 2: Ingest Documents & Verify Idempotency
 ```bash
 .venv/bin/python -m langchain_rag ingest
 ```
-Chạy lại lệnh này sau khi thêm/sửa/xóa file trong `data/docs/`: cả Chroma collection lẫn `.chroma/bm25_corpus.json` đều được đồng bộ sạch, không trùng chunk cũ.
+Re-run after editing/adding/deleting files in `data/docs/`: both the Chroma collection and `.chroma/bm25_corpus.json` synchronize cleanly without duplicate stale chunks.
 
-### Bài 3: So sánh `vector` vs `bm25` vs `hybrid` + lọc Metadata
+### Lab 3: Compare `vector` vs `bm25` vs `hybrid` + Metadata Filtering
 ```bash
-# Tìm theo mã lỗi chính xác
+# Exact error code lookup
 .venv/bin/python -m langchain_rag retrieve "ERR-4021" --mode vector --k 3
 .venv/bin/python -m langchain_rag retrieve "ERR-4021" --mode bm25 --k 3
 .venv/bin/python -m langchain_rag retrieve "ERR-4021" --mode hybrid --k 3
 
-# Lọc cứng theo metadata category (architecture | runbook | policy | faq)
-.venv/bin/python -m langchain_rag retrieve "hóa đơn VAT" --mode hybrid --category policy --k 3
+# Metadata category filter (architecture | runbook | policy | faq)
+.venv/bin/python -m langchain_rag retrieve "VAT invoice" --mode hybrid --category policy --k 3
 
-# Thử đặt ngưỡng cosine similarity trước bước RRF
-.venv/bin/python -m langchain_rag retrieve "sao Hỏa" --mode vector --min-vector-score 0.5 --k 3
+# Apply a cosine similarity floor before RRF
+.venv/bin/python -m langchain_rag retrieve "Mars datacenter" --mode vector --min-vector-score 0.5 --k 3
 ```
 
-### Bài 4: Hỏi đáp có trích dẫn `[chunk_id]` & chống bịa (Refusal)
+### Lab 4: Grounded Q&A with `[chunk_id]` Citations & Refusal
 ```bash
-# Câu hỏi có trong tài liệu -> trả lời kèm [incident_runbook#...]
-.venv/bin/python -m langchain_rag ask "Lỗi ERR-4021 nguyên nhân là gì và xử lý ra sao?" --mode hybrid --k 3
+# In-scope question -> grounded answer with [incident_runbook#...] citations
+.venv/bin/python -m langchain_rag ask "What causes ERR-4021 and how do we fix it?" --mode hybrid --k 3
 
-# Câu hỏi ngoài phạm vi tài liệu -> từ chối trả lời thay vì bịa đặt
-.venv/bin/python -m langchain_rag ask "VelaCloud có trung tâm dữ liệu đặt trên sao Hỏa không?" --mode hybrid --k 3
+# Out-of-scope question -> refuses cleanly instead of hallucinating
+.venv/bin/python -m langchain_rag ask "Does VelaCloud operate a datacenter on Mars?" --mode hybrid --k 3
 ```
 
-### Bài 5: Đo chất lượng retrieval bằng `Hit@K` và `MRR`
+### Lab 5: Benchmark Retrieval Quality with `Hit@K` and `MRR`
 ```bash
 .venv/bin/python -m langchain_rag eval --k 3
 ```
-Hãy thử chạy `eval` khi dùng `ollama` (`nomic-embed-text`) hoặc `openai` (`text-embedding-3-small`), sau đó thay đổi `--chunk-size` / `--chunk-overlap` lúc `ingest` và đo lại để thấy tác động thực sự của chunking lên `Hit@K` và `MRR`.
+Run `eval` with `ollama` (`nomic-embed-text`) or `openai` (`text-embedding-3-small`), then adjust `--chunk-size` and `--chunk-overlap` during `ingest` to observe measurable shifts in `Hit@K` and `MRR`.
 
 ---
 
-## 5. Kiểm thử & Lưu ý bảo mật
+## 5. Testing & Security Practices
 
-Chạy toàn bộ bộ test tự động (hoàn toàn offline, không cần API key hay Ollama):
+Run the full automated test suite (100% offline, no API key or Ollama required):
 ```bash
 make test
 ```
 
-Các nguyên tắc an toàn đã áp dụng trong dự án:
-* **Không lưu bí mật trong mã nguồn:** `.env` nằm trong `.gitignore`; chỉ `.env.example` (giá trị giả) được đưa lên Git.
-* **Không dùng `pickle`:** chỉ mục BM25 được lưu dạng UTF-8 JSON an toàn (`.chroma/bm25_corpus.json`) với cơ chế ghi nguyên tử (atomic replace).
-* **Chặn path traversal & symlink escape:** mọi đường dẫn tài liệu được kiểm tra bằng `Path.resolve().is_relative_to(base_dir.resolve())`.
-* **CLI thuần:** không mở cổng mạng hay web server ra bên ngoài.
+Built-in security practices:
+* **No secrets in source control:** `.env` is gitignored; `.env.example` contains placeholders only.
+* **No `pickle` deserialization:** the BM25 index is persisted as UTF-8 JSON (`.chroma/bm25_corpus.json`) with atomic file replacement.
+* **Path-traversal & symlink-escape guards:** every document path is verified via `Path.resolve().is_relative_to(base_dir.resolve())`.
+* **Pure CLI:** opens no network ports or external listeners.
 
 ---
 
-## 6. Tham chiếu chính thức để học sâu thêm về LangChain RAG
+## 6. Official References & Next Project
 
-* **Bộ bài học RAG từng bước chính thức của LangChain:** [langchain-ai/rag-from-scratch](https://github.com/langchain-ai/rag-from-scratch) *(Query Translation, Routing, Multi-Representation Indexing, RAPTOR, CRAG, Self-RAG)*
-* **Tài liệu chính thức LangChain Python:** [LangChain RAG Tutorial](https://docs.langchain.com/oss/python/langchain/rag)
-* **Dự án tiếp theo trong lộ trình (#2/8):** `langgraph-rag-example` — nâng cấp từ Core RAG lên **Agentic RAG, Corrective RAG (CRAG) & Self-RAG**.
+* **Official LangChain RAG deep-dive course:** [langchain-ai/rag-from-scratch](https://github.com/langchain-ai/rag-from-scratch) *(Query Translation, Routing, Multi-Representation Indexing, RAPTOR, CRAG, Self-RAG)*
+* **Official LangChain Python Docs:** [LangChain RAG Tutorial](https://docs.langchain.com/oss/python/langchain/rag)
+* **Next in series (#2/8):** [langgraph-rag-example](https://github.com/AJackTi/langgraph-rag-example) — upgrading from Core RAG to **Agentic RAG, Corrective RAG (CRAG) & Self-RAG**.
